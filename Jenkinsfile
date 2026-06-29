@@ -2,7 +2,6 @@ pipeline {
     agent any
 
     environment {
-        DOCKER_USER = "shree270398"
         JAVA_IMAGE = "shree270398/java-backend:v1"
         PYTHON_IMAGE = "shree270398/python-frontend:v1"
     }
@@ -28,16 +27,16 @@ pipeline {
             }
         }
 
-        stage('Push Images to Docker Hub') {
+        stage('Push Docker Images') {
             steps {
                 withCredentials([usernamePassword(
                     credentialsId: 'dockerhub-creds',
-                    usernameVariable: 'DOCKER_USERNAME',
-                    passwordVariable: 'DOCKER_PASSWORD'
+                    usernameVariable: 'DOCKER_USER',
+                    passwordVariable: 'DOCKER_PASS'
                 )]) {
 
                     sh '''
-                    echo $DOCKER_PASSWORD | docker login -u $DOCKER_USERNAME --password-stdin
+                    echo $DOCKER_PASS | docker login -u $DOCKER_USER --password-stdin
 
                     docker push $JAVA_IMAGE
                     docker push $PYTHON_IMAGE
@@ -51,17 +50,24 @@ pipeline {
         stage('Deploy to Kubernetes') {
             steps {
                 sh '''
-                kubectl apply -f k8s/java-deployment.yaml
-                kubectl apply -f k8s/java-service.yaml
+                kubectl delete deployment java-backend --ignore-not-found=true
+                kubectl delete service java-backend --ignore-not-found=true
 
-                kubectl apply -f k8s/python-deployment.yaml
-                kubectl apply -f k8s/python-service.yaml
+                kubectl delete deployment python-frontend --ignore-not-found=true
+                kubectl delete service python-frontend --ignore-not-found=true
+
+                kubectl create deployment java-backend --image=$JAVA_IMAGE
+                kubectl expose deployment java-backend --type=NodePort --port=8080 --target-port=8080
+
+                kubectl create deployment python-frontend --image=$PYTHON_IMAGE
+                kubectl expose deployment python-frontend --type=NodePort --port=5000 --target-port=5000
                 '''
             }
         }
 
-        stage('Verify Deployment') {
+        stage('Verify') {
             steps {
+                sh 'kubectl get deployments'
                 sh 'kubectl get pods'
                 sh 'kubectl get services'
             }
@@ -70,7 +76,7 @@ pipeline {
 
     post {
         success {
-            echo 'CI/CD Pipeline Completed Successfully!'
+            echo 'Pipeline Completed Successfully!'
         }
 
         failure {
@@ -78,4 +84,3 @@ pipeline {
         }
     }
 }
-
